@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "IncidentMonitor": {
+      "commandName": "Project"
+    },
+    "Container (Dockerfile)": {
+      "commandName": "Docker"
+    }
+  }
+}

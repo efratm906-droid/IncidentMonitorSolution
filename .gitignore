@@ -1,0 +1,19 @@
+
+# קבצים ותיקיות של Visual Studio
+.vs/
+.vscode/
+
+# קבצי בנייה של .NET
+**/bin/
+**/obj/
+
+# קובצי משתמש וסביבה
+*.user
+*.suo
+
+# פרויקט React - יועלה למאגר נפרד
+IncidentMonitorReact/
+
+# קבצי מערכת
+.DS_Store
+Thumbs.db
