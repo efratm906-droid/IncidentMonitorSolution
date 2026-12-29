@@ -1,9 +1,9 @@
-
-using System.Text.Json.Serialization;
 using BL.Services;
 using DAL;
 using DAL.Repositories;
+using DTO;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -19,6 +19,18 @@ builder.Services.AddDbContext<MonitorContext>();
 // רישום שכבות DAL ו-BL להזרקת תלויות
 builder.Services.AddScoped<IncidentDAL>();
 builder.Services.AddScoped<IncidentBL>();
+builder.Services.AddScoped<EngineerDAL>();
+builder.Services.AddScoped<EngineerBL>();
+builder.Services.AddScoped<ServiceDAL>();
+builder.Services.AddScoped<ServiceBL>();
+builder.Services.AddScoped<EndpointDAL>();
+builder.Services.AddScoped<EndpointBL>();
+builder.Services.AddScoped<HealthCheckDAL>();
+builder.Services.AddScoped<HealthCheckBL>();
+builder.Services.AddScoped<IncidentUpdateDAL>();
+builder.Services.AddScoped<IncidentUpdateBL>();
+builder.Services.AddScoped<NotificationChannelDAL>();
+builder.Services.AddScoped<NotificationChannelBL>();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();

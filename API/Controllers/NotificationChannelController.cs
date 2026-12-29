@@ -1,8 +1,6 @@
-﻿
-using DAL;
-using Entities;
+﻿using BL.Services;
+using DTO;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace API.Controllers
 {
@@ -10,96 +8,63 @@ namespace API.Controllers
     [ApiController]
     public class NotificationChannelController : ControllerBase
     {
-        private readonly MonitorContext _context;
+        private readonly NotificationChannelBL _bl;
 
-        public NotificationChannelController(MonitorContext context)
+        public NotificationChannelController(NotificationChannelBL bl)
         {
-            _context = context;
+            _bl = bl;
         }
 
-        // שליפת כל ערוצי ההתראות
+        // שליפת הכול
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<NotificationChannel>>> GetAll()
+        public async Task<ActionResult<IEnumerable<NotificationChannelDTO>>> GetAll()
         {
-            var channels = await _context.NotificationChannels
-                .Include(c => c.Engineers)
-                .ToListAsync();
-
-            return Ok(channels);
+            return await _bl.GetAll();
         }
 
-        // שליפת ערוץ התראות לפי מזהה
+        // שליפה לפי מזהה
         [HttpGet("{id}")]
-        public async Task<ActionResult<NotificationChannel>> GetById(int id)
+        public async Task<ActionResult<NotificationChannelDTO>> GetById(int id)
         {
-            var channel = await _context.NotificationChannels
-                .Include(c => c.Engineers)
-                .FirstOrDefaultAsync(c => c.Id == id);
+            var item = await _bl.GetById(id);
 
-            if (channel == null)
+            if (item == null)
                 return NotFound();
 
-            return Ok(channel);
+            return item;
         }
 
-        // הוספת ערוץ התראות
+        // הוספה
         [HttpPost]
-        public async Task<ActionResult<NotificationChannel>> Post(NotificationChannel channel)
+        public async Task<ActionResult<NotificationChannelDTO>> Post(NotificationChannelDTO dto)
         {
-            bool nameExists = await _context.NotificationChannels
-                .AnyAsync(c => c.Name == channel.Name);
-
-            if (nameExists)
+            if (await _bl.IsNameTaken(dto.Name))
                 return Conflict("Notification channel name already exists.");
 
-            channel.Id = 0;
-            channel.Engineers = new List<Engineer>();
+            var created = await _bl.Add(dto);
 
-            _context.NotificationChannels.Add(channel);
-            await _context.SaveChangesAsync();
-
-            return CreatedAtAction(
-                nameof(GetById),
-                new { id = channel.Id },
-                channel);
+            return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
         }
 
-        // עדכון ערוץ התראות
+        // עדכון
         [HttpPut("{id}")]
-        public async Task<IActionResult> Put(int id, NotificationChannel updatedChannel)
+        public async Task<IActionResult> Put(int id, NotificationChannelDTO dto)
         {
-            var channel = await _context.NotificationChannels.FindAsync(id);
-
-            if (channel == null)
-                return NotFound();
-
-            bool nameExists = await _context.NotificationChannels
-                .AnyAsync(c => c.Name == updatedChannel.Name && c.Id != id);
-
-            if (nameExists)
+            if (await _bl.IsNameTaken(dto.Name, id))
                 return Conflict("Notification channel name already exists.");
 
-            channel.Name = updatedChannel.Name;
-            channel.IsEnabled = updatedChannel.IsEnabled;
-
-            await _context.SaveChangesAsync();
+            if (!await _bl.Update(id, dto))
+                return NotFound();
 
             return NoContent();
         }
 
-        // מחיקת ערוץ התראות
+        // מחיקה
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var channel = await _context.NotificationChannels.FindAsync(id);
-
-            if (channel == null)
+            if (!await _bl.Delete(id))
                 return NotFound();
-
-            // הקשר מוגדר ב-Fluent API כ-SetNull
-            // מחיקת הערוץ תאפס את PreferredChannelId של המהנדסים
-            _context.NotificationChannels.Remove(channel);
-            await _context.SaveChangesAsync();
 
             return NoContent();
         }

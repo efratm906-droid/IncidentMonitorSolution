@@ -2,6 +2,7 @@
   <Project Path="API/API.csproj" Id="ff2180de-f82d-48cb-be51-3574588db845" />
   <Project Path="BL/BL.csproj" Id="26af813f-8eaf-41c6-8e4c-c2607eb06187" />
   <Project Path="DAL/DAL.csproj" Id="7d08a9f8-9686-4113-bffc-c84b0b29ee6f" />
+  <Project Path="DTO/DTO.csproj" Id="47872a5e-1f82-4c7d-9034-d3c762c5065b" />
   <Project Path="Entities/Entities.csproj" Id="fa8f3de0-db21-4132-8186-9d147328e6b9" />
   <Project Path="IncidentMonitor/IncidentMonitor.csproj" />
 </Solution>

@@ -1,8 +1,6 @@
-﻿
-using DAL;
-using Entities;
+﻿using BL.Services;
+using DTO;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace API.Controllers
 {
@@ -10,139 +8,77 @@ namespace API.Controllers
     [ApiController]
     public class IncidentUpdateController : ControllerBase
     {
-        private readonly MonitorContext _context;
+        private readonly IncidentUpdateBL _bl;
 
-        public IncidentUpdateController(MonitorContext context)
+        public IncidentUpdateController(IncidentUpdateBL bl)
         {
-            _context = context;
+            _bl = bl;
         }
 
-        // שליפת כל עדכוני התקלות כולל התקלה והמהנדס
+        // שליפת הכול
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<IncidentUpdate>>> GetAll()
+        public async Task<ActionResult<IEnumerable<IncidentUpdateDTO>>> GetAll()
         {
-            var updates = await _context.IncidentUpdates
-                .Include(u => u.Incident)
-                .Include(u => u.Engineer)
-                .ToListAsync();
-
-            return Ok(updates);
+            return await _bl.GetAll();
         }
 
-        // שליפת עדכון לפי מזהה
+        // שליפה לפי מזהה
         [HttpGet("{id}")]
-        public async Task<ActionResult<IncidentUpdate>> GetById(int id)
+        public async Task<ActionResult<IncidentUpdateDTO>> GetById(int id)
         {
-            var update = await _context.IncidentUpdates
-                .Include(u => u.Incident)
-                .Include(u => u.Engineer)
-                .FirstOrDefaultAsync(u => u.Id == id);
+            var item = await _bl.GetById(id);
 
-            if (update == null)
+            if (item == null)
                 return NotFound();
 
-            return Ok(update);
+            return item;
         }
 
-        // שליפת עדכונים לפי תקלה
+        // שליפה לפי תקלה
         [HttpGet("incident/{incidentId}")]
-        public async Task<ActionResult<IEnumerable<IncidentUpdate>>> GetByIncident(int incidentId)
+        public async Task<ActionResult<IEnumerable<IncidentUpdateDTO>>> GetByIncident(int incidentId)
         {
-            bool incidentExists = await _context.Incidents
-                .AnyAsync(i => i.Id == incidentId);
-
-            if (!incidentExists)
+            if (!await _bl.IncidentExists(incidentId))
                 return NotFound("Incident not found.");
 
-            var updates = await _context.IncidentUpdates
-                .Include(u => u.Engineer)
-                .Where(u => u.IncidentId == incidentId)
-                .OrderByDescending(u => u.CreatedAt)
-                .ToListAsync();
-
-            return Ok(updates);
+            return await _bl.GetByIncident(incidentId);
         }
 
-        // הוספת עדכון לתקלה
+        // הוספה
         [HttpPost]
-        public async Task<ActionResult<IncidentUpdate>> Post(IncidentUpdate update)
+        public async Task<ActionResult<IncidentUpdateDTO>> Post(IncidentUpdateDTO dto)
         {
-            bool incidentExists = await _context.Incidents
-                .AnyAsync(i => i.Id == update.IncidentId);
+            string? error = await _bl.Validate(dto);
 
-            if (!incidentExists)
-                return BadRequest("Incident not found.");
+            if (error != null)
+                return BadRequest(error);
 
-            bool engineerExists = await _context.Engineers
-                .AnyAsync(e => e.Id == update.EngineerId);
+            var created = await _bl.Add(dto);
 
-            if (!engineerExists)
-                return BadRequest("Engineer not found.");
-
-            if (string.IsNullOrWhiteSpace(update.Message))
-                return BadRequest("Message is required.");
-
-            update.Id = 0;
-            update.Incident = null;
-            update.Engineer = null;
-
-            if (update.CreatedAt == default)
-                update.CreatedAt = DateTime.UtcNow;
-
-            _context.IncidentUpdates.Add(update);
-            await _context.SaveChangesAsync();
-
-            return CreatedAtAction(
-                nameof(GetById),
-                new { id = update.Id },
-                update);
+            return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
         }
 
-        // עדכון עדכון קיים
+        // עדכון
         [HttpPut("{id}")]
-        public async Task<IActionResult> Put(int id, IncidentUpdate updatedUpdate)
+        public async Task<IActionResult> Put(int id, IncidentUpdateDTO dto)
         {
-            var update = await _context.IncidentUpdates.FindAsync(id);
+            string? error = await _bl.Validate(dto);
 
-            if (update == null)
+            if (error != null)
+                return BadRequest(error);
+
+            if (!await _bl.Update(id, dto))
                 return NotFound();
-
-            bool incidentExists = await _context.Incidents
-                .AnyAsync(i => i.Id == updatedUpdate.IncidentId);
-
-            if (!incidentExists)
-                return BadRequest("Incident not found.");
-
-            bool engineerExists = await _context.Engineers
-                .AnyAsync(e => e.Id == updatedUpdate.EngineerId);
-
-            if (!engineerExists)
-                return BadRequest("Engineer not found.");
-
-            if (string.IsNullOrWhiteSpace(updatedUpdate.Message))
-                return BadRequest("Message is required.");
-
-            update.Message = updatedUpdate.Message;
-            update.CreatedAt = updatedUpdate.CreatedAt;
-            update.IncidentId = updatedUpdate.IncidentId;
-            update.EngineerId = updatedUpdate.EngineerId;
-
-            await _context.SaveChangesAsync();
 
             return NoContent();
         }
 
-        // מחיקת עדכון
+        // מחיקה
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var update = await _context.IncidentUpdates.FindAsync(id);
-
-            if (update == null)
+            if (!await _bl.Delete(id))
                 return NotFound();
-
-            _context.IncidentUpdates.Remove(update);
-            await _context.SaveChangesAsync();
 
             return NoContent();
         }

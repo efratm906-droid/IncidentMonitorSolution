@@ -1,9 +1,6 @@
-﻿
-using DAL;
-using Entities;
+﻿using BL.Services;
+using DTO;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using EndpointModel = Entities.Endpoint;
 
 namespace API.Controllers
 {
@@ -11,109 +8,73 @@ namespace API.Controllers
     [ApiController]
     public class EndpointController : ControllerBase
     {
-        private readonly MonitorContext _context;
+        private readonly EndpointBL _bl;
 
-        public EndpointController(MonitorContext context)
+        public EndpointController(EndpointBL bl)
         {
-            _context = context;
+            _bl = bl;
         }
 
-        // שליפת כל נקודות הקצה
+        // שליפת הכול
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<EndpointModel>>> GetAll()
+        public async Task<ActionResult<IEnumerable<EndpointDTO>>> GetAll()
         {
-            return await _context.Endpoints
-                .Include(e => e.Service)
-                .ToListAsync();
+            return await _bl.GetAll();
         }
 
-        // שליפת נקודת קצה לפי מזהה
+        // שליפה לפי מזהה
         [HttpGet("{id}")]
-        public async Task<ActionResult<EndpointModel>> GetById(int id)
+        public async Task<ActionResult<EndpointDTO>> GetById(int id)
         {
-            var endpoint = await _context.Endpoints
-                .Include(e => e.Service)
-                .FirstOrDefaultAsync(e => e.Id == id);
+            var item = await _bl.GetById(id);
 
-            if (endpoint == null)
+            if (item == null)
                 return NotFound();
 
-            return endpoint;
+            return item;
         }
 
-        // שליפת נקודות קצה לפי שירות
+        // שליפה לפי שירות
         [HttpGet("service/{serviceId}")]
-        public async Task<ActionResult<IEnumerable<EndpointModel>>> GetByService(int serviceId)
+        public async Task<ActionResult<IEnumerable<EndpointDTO>>> GetByService(int serviceId)
         {
-            return await _context.Endpoints
-                .Include(e => e.Service)
-                .Where(e => e.ServiceId == serviceId)
-                .ToListAsync();
+            return await _bl.GetByService(serviceId);
         }
 
-        // הוספת נקודת קצה
+        // הוספה
         [HttpPost]
-        public async Task<ActionResult<EndpointModel>> Add(EndpointModel endpoint)
+        public async Task<ActionResult<EndpointDTO>> Post(EndpointDTO dto)
         {
-            var serviceExists = await _context.Services
-                .AnyAsync(s => s.Id == endpoint.ServiceId);
-
-            if (!serviceExists)
+            if (!await _bl.ServiceExists(dto.ServiceId))
                 return BadRequest("Service does not exist.");
 
-            _context.Endpoints.Add(endpoint);
-            await _context.SaveChangesAsync();
+            var created = await _bl.Add(dto);
 
-            return CreatedAtAction(
-                nameof(GetById),
-                new { id = endpoint.Id },
-                endpoint);
+            return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
         }
 
-        // עדכון נקודת קצה
+        // עדכון
         [HttpPut("{id}")]
-        public async Task<IActionResult> Update(int id, EndpointModel endpoint)
+        public async Task<IActionResult> Put(int id, EndpointDTO dto)
         {
-            if (id != endpoint.Id)
-                return BadRequest();
-
-            var existingEndpoint = await _context.Endpoints.FindAsync(id);
-
-            if (existingEndpoint == null)
-                return NotFound();
-
-            var serviceExists = await _context.Services
-                .AnyAsync(s => s.Id == endpoint.ServiceId);
-
-            if (!serviceExists)
+            if (!await _bl.ServiceExists(dto.ServiceId))
                 return BadRequest("Service does not exist.");
 
-            existingEndpoint.Path = endpoint.Path;
-            existingEndpoint.HttpMethod = endpoint.HttpMethod;
-            existingEndpoint.ServiceId = endpoint.ServiceId;
-
-            await _context.SaveChangesAsync();
+            if (!await _bl.Update(id, dto))
+                return NotFound();
 
             return NoContent();
         }
 
-        // מחיקת נקודת קצה
+        // מחיקה
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var endpoint = await _context.Endpoints.FindAsync(id);
+            if (await _bl.HasHealthChecks(id))
+                return Conflict("Cannot delete an endpoint that has health checks.");
 
-            if (endpoint == null)
+            if (!await _bl.Delete(id))
                 return NotFound();
-
-            var hasHealthChecks = await _context.HealthChecks
-                .AnyAsync(h => h.EndpointId == id);
-
-            if (hasHealthChecks)
-                return BadRequest("Cannot delete an endpoint that has health checks.");
-
-            _context.Endpoints.Remove(endpoint);
-            await _context.SaveChangesAsync();
 
             return NoContent();
         }

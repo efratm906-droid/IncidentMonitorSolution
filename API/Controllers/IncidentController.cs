@@ -1,10 +1,6 @@
-﻿
-using API.DTOs;
-using BL.Services;
-using DAL;
-using Entities;
+﻿using BL.Services;
+using DTO;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace API.Controllers
 {
@@ -13,32 +9,23 @@ namespace API.Controllers
     public class IncidentController : ControllerBase
     {
         private readonly IncidentBL _incidentBL;
-        private readonly MonitorContext _context;
 
-        private static readonly string[] ValidStatuses =
-        {
-            "Open", "Investigating", "Resolved"
-        };
-
-        // קבלת שכבת הלוגיקה העסקית ומסד הנתונים
-        public IncidentController(
-            IncidentBL incidentBL,
-            MonitorContext context)
+        // קבלת שכבת הלוגיקה העסקית
+        public IncidentController(IncidentBL incidentBL)
         {
             _incidentBL = incidentBL;
-            _context = context;
         }
 
-        // 1. שליפת כל התקלות דרך שכבת BL
+        // 1. שליפת כל התקלות
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<Incident>>> GetAll()
+        public async Task<ActionResult<IEnumerable<IncidentDTO>>> GetAll()
         {
             return await _incidentBL.GetAll();
         }
 
-        // 2. שליפת תקלה לפי מזהה דרך שכבת BL
+        // 2. שליפת תקלה לפי מזהה
         [HttpGet("{id}")]
-        public async Task<ActionResult<Incident>> GetById(int id)
+        public async Task<ActionResult<IncidentDTO>> GetById(int id)
         {
             var incident = await _incidentBL.GetById(id);
 
@@ -50,95 +37,53 @@ namespace API.Controllers
 
         // 3. שליפת תקלות לפי סטטוס
         [HttpGet("status/{status}")]
-        public async Task<ActionResult<IEnumerable<Incident>>> GetByStatus(string status)
+        public async Task<ActionResult<IEnumerable<IncidentDTO>>> GetByStatus(string status)
         {
-            return await _context.Incidents
-                .Where(i => i.Status == status)
-                .ToListAsync();
+            return await _incidentBL.GetByStatus(status);
         }
 
         // 4. שליפת תקלות לפי חומרה
         [HttpGet("severity/{severity}")]
-        public async Task<ActionResult<IEnumerable<Incident>>> GetBySeverity(int severity)
+        public async Task<ActionResult<IEnumerable<IncidentDTO>>> GetBySeverity(int severity)
         {
-            return await _context.Incidents
-                .Where(i => i.Severity == severity)
-                .ToListAsync();
+            return await _incidentBL.GetBySeverity(severity);
         }
 
-        // 5. הוספת תקלה דרך שכבת BL
+        // 5. הוספת תקלה
         [HttpPost]
-        public async Task<ActionResult<Incident>> Post(IncidentDto dto)
+        public async Task<ActionResult<IncidentDTO>> Post(IncidentDTO dto)
         {
-            if (!ValidStatuses.Contains(dto.Status))
-                return BadRequest("Invalid status");
+            string? error = await _incidentBL.Validate(dto);
 
-            if (!await _context.Services.AnyAsync(s => s.Id == dto.ServiceId))
-                return BadRequest("Service not found");
+            if (error != null)
+                return BadRequest(error);
 
-            if (!await _context.Engineers.AnyAsync(e => e.Id == dto.AssignedEngineerId))
-                return BadRequest("Engineer not found");
-
-            var incident = new Incident
-            {
-                Title = dto.Title,
-                Severity = dto.Severity,
-                Status = dto.Status,
-                OpenedAt = DateTime.Now,
-                ResolvedAt = dto.Status == "Resolved" ? DateTime.Now : null,
-                ServiceId = dto.ServiceId,
-                AssignedEngineerId = dto.AssignedEngineerId
-            };
-
-            var createdIncident = await _incidentBL.Add(incident);
+            var created = await _incidentBL.Add(dto);
 
             return CreatedAtAction(
                 nameof(GetById),
-                new { id = createdIncident.Id },
-                createdIncident);
+                new { id = created.Id },
+                created);
         }
 
-        // 6. עדכון תקלה דרך שכבת BL
+        // 6. עדכון תקלה
         [HttpPut("{id}")]
-        public async Task<IActionResult> Put(int id, IncidentDto dto)
+        public async Task<IActionResult> Put(int id, IncidentDTO dto)
         {
-            if (!ValidStatuses.Contains(dto.Status))
-                return BadRequest("Invalid status");
+            string? error = await _incidentBL.Validate(dto);
 
-            if (!await _context.Services.AnyAsync(s => s.Id == dto.ServiceId))
-                return BadRequest("Service not found");
+            if (error != null)
+                return BadRequest(error);
 
-            if (!await _context.Engineers.AnyAsync(e => e.Id == dto.AssignedEngineerId))
-                return BadRequest("Engineer not found");
+            var updated = await _incidentBL.Update(id, dto);
 
-            var existingIncident = await _incidentBL.GetById(id);
-
-            if (existingIncident == null)
-                return NotFound();
-
-            var incident = new Incident
-            {
-                Id = id,
-                Title = dto.Title,
-                Severity = dto.Severity,
-                Status = dto.Status,
-                OpenedAt = existingIncident.OpenedAt,
-                ResolvedAt = dto.Status == "Resolved"
-                    ? existingIncident.ResolvedAt ?? DateTime.Now
-                    : null,
-                ServiceId = dto.ServiceId,
-                AssignedEngineerId = dto.AssignedEngineerId
-            };
-
-            var updatedIncident = await _incidentBL.Update(id, incident);
-
-            if (updatedIncident == null)
+            if (!updated)
                 return NotFound();
 
             return NoContent();
         }
 
-        // 7. מחיקת תקלה דרך שכבת BL
+        // 7. מחיקת תקלה
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {

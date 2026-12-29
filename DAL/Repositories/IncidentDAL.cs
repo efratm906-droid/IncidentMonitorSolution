@@ -1,5 +1,4 @@
-﻿
-using DAL.Interfaces;
+﻿using DAL.Interfaces;
 using Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -32,6 +31,38 @@ namespace DAL.Repositories
                 .Include(i => i.Service)
                 .Include(i => i.AssignedEngineer)
                 .FirstOrDefaultAsync(i => i.Id == id);
+        }
+
+        // שליפת תקלות לפי סטטוס
+        public async Task<List<Incident>> GetByStatus(string status)
+        {
+            return await _context.Incidents
+                .Include(i => i.Service)
+                .Include(i => i.AssignedEngineer)
+                .Where(i => i.Status == status)
+                .ToListAsync();
+        }
+
+        // שליפת תקלות לפי חומרה
+        public async Task<List<Incident>> GetBySeverity(int severity)
+        {
+            return await _context.Incidents
+                .Include(i => i.Service)
+                .Include(i => i.AssignedEngineer)
+                .Where(i => i.Severity == severity)
+                .ToListAsync();
+        }
+
+        // בדיקה אם השירות קיים
+        public async Task<bool> ServiceExists(int serviceId)
+        {
+            return await _context.Services.AnyAsync(s => s.Id == serviceId);
+        }
+
+        // בדיקה אם המהנדס קיים
+        public async Task<bool> EngineerExists(int engineerId)
+        {
+            return await _context.Engineers.AnyAsync(e => e.Id == engineerId);
         }
 
         // הוספת תקלה חדשה

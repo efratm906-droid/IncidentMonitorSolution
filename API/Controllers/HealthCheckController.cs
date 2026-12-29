@@ -1,8 +1,6 @@
-﻿
-using DAL;
-using Entities;
+﻿using BL.Services;
+using DTO;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace API.Controllers
 {
@@ -10,130 +8,73 @@ namespace API.Controllers
     [ApiController]
     public class HealthCheckController : ControllerBase
     {
-        private readonly MonitorContext _context;
+        private readonly HealthCheckBL _bl;
 
-        public HealthCheckController(MonitorContext context)
+        public HealthCheckController(HealthCheckBL bl)
         {
-            _context = context;
+            _bl = bl;
         }
 
-        // שליפת כל בדיקות התקינות כולל נקודת הקצה והשירות
+        // שליפת הכול
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<HealthCheck>>> GetAll()
+        public async Task<ActionResult<IEnumerable<HealthCheckDTO>>> GetAll()
         {
-            var checks = await _context.HealthChecks
-                .Include(h => h.Endpoint)
-                .ThenInclude(e => e.Service)
-                .ToListAsync();
-
-            return Ok(checks);
+            return await _bl.GetAll();
         }
 
-        // שליפת בדיקת תקינות לפי מזהה
+        // שליפה לפי מזהה
         [HttpGet("{id}")]
-        public async Task<ActionResult<HealthCheck>> GetById(int id)
+        public async Task<ActionResult<HealthCheckDTO>> GetById(int id)
         {
-            var check = await _context.HealthChecks
-                .Include(h => h.Endpoint)
-                .ThenInclude(e => e.Service)
-                .FirstOrDefaultAsync(h => h.Id == id);
+            var item = await _bl.GetById(id);
 
-            if (check == null)
+            if (item == null)
                 return NotFound();
 
-            return Ok(check);
+            return item;
         }
 
-        // שליפת בדיקות תקינות לפי נקודת קצה
+        // שליפה לפי נקודת קצה
         [HttpGet("endpoint/{endpointId}")]
-        public async Task<ActionResult<IEnumerable<HealthCheck>>> GetByEndpoint(int endpointId)
+        public async Task<ActionResult<IEnumerable<HealthCheckDTO>>> GetByEndpoint(int endpointId)
         {
-            bool endpointExists = await _context.Endpoints
-                .AnyAsync(e => e.Id == endpointId);
-
-            if (!endpointExists)
+            if (!await _bl.EndpointExists(endpointId))
                 return NotFound("Endpoint not found.");
 
-            var checks = await _context.HealthChecks
-                .Include(h => h.Endpoint)
-                .Where(h => h.EndpointId == endpointId)
-                .OrderByDescending(h => h.CheckedAt)
-                .ToListAsync();
-
-            return Ok(checks);
+            return await _bl.GetByEndpoint(endpointId);
         }
 
-        // הוספת בדיקת תקינות
+        // הוספה
         [HttpPost]
-        public async Task<ActionResult<HealthCheck>> Post(HealthCheck healthCheck)
+        public async Task<ActionResult<HealthCheckDTO>> Post(HealthCheckDTO dto)
         {
-            bool endpointExists = await _context.Endpoints
-                .AnyAsync(e => e.Id == healthCheck.EndpointId);
-
-            if (!endpointExists)
+            if (!await _bl.EndpointExists(dto.EndpointId))
                 return BadRequest("Endpoint not found.");
 
-            if (healthCheck.ResponseTimeMs < 0)
-                return BadRequest("Response time cannot be negative.");
+            var created = await _bl.Add(dto);
 
-            if (healthCheck.StatusCode < 0 || healthCheck.StatusCode > 599)
-                return BadRequest("Invalid HTTP status code.");
-
-            healthCheck.Id = 0;
-            healthCheck.Endpoint = null;
-
-            _context.HealthChecks.Add(healthCheck);
-            await _context.SaveChangesAsync();
-
-            return CreatedAtAction(
-                nameof(GetById),
-                new { id = healthCheck.Id },
-                healthCheck);
+            return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
         }
 
-        // עדכון בדיקת תקינות
+        // עדכון
         [HttpPut("{id}")]
-        public async Task<IActionResult> Put(int id, HealthCheck updatedCheck)
+        public async Task<IActionResult> Put(int id, HealthCheckDTO dto)
         {
-            var check = await _context.HealthChecks.FindAsync(id);
-
-            if (check == null)
-                return NotFound();
-
-            bool endpointExists = await _context.Endpoints
-                .AnyAsync(e => e.Id == updatedCheck.EndpointId);
-
-            if (!endpointExists)
+            if (!await _bl.EndpointExists(dto.EndpointId))
                 return BadRequest("Endpoint not found.");
 
-            if (updatedCheck.ResponseTimeMs < 0)
-                return BadRequest("Response time cannot be negative.");
-
-            if (updatedCheck.StatusCode < 0 || updatedCheck.StatusCode > 599)
-                return BadRequest("Invalid HTTP status code.");
-
-            check.CheckedAt = updatedCheck.CheckedAt;
-            check.ResponseTimeMs = updatedCheck.ResponseTimeMs;
-            check.StatusCode = updatedCheck.StatusCode;
-            check.IsSuccess = updatedCheck.IsSuccess;
-            check.EndpointId = updatedCheck.EndpointId;
-
-            await _context.SaveChangesAsync();
+            if (!await _bl.Update(id, dto))
+                return NotFound();
 
             return NoContent();
         }
 
-        // מחיקת בדיקת תקינות
+        // מחיקה
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var check = await _context.HealthChecks.FindAsync(id);
-
-            if (check == null)
+            if (!await _bl.Delete(id))
                 return NotFound();
-
-            _context.HealthChecks.Remove(check);
-            await _context.SaveChangesAsync();
 
             return NoContent();
         }

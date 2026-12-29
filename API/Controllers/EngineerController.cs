@@ -1,8 +1,6 @@
-﻿
-using DAL;
-using Entities;
+﻿using BL.Services;
+using DTO;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace API.Controllers
 {
@@ -10,114 +8,72 @@ namespace API.Controllers
     [ApiController]
     public class EngineerController : ControllerBase
     {
-        private readonly MonitorContext _context;
+        private readonly EngineerBL _engineerBL;
 
-        public EngineerController(MonitorContext context)
+        // קבלת שכבת הלוגיקה העסקית
+        public EngineerController(EngineerBL engineerBL)
         {
-            _context = context;
+            _engineerBL = engineerBL;
         }
 
-        // שליפת כל המהנדסים כולל ערוץ ההתראות
+        // שליפת כל המהנדסים
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<Engineer>>> GetAll()
+        public async Task<ActionResult<IEnumerable<EngineerDTO>>> GetAll()
         {
-            var engineers = await _context.Engineers
-                .Include(e => e.PreferredChannel)
-                .ToListAsync();
-
-            return Ok(engineers);
+            return await _engineerBL.GetAll();
         }
 
         // שליפת מהנדס לפי מזהה
         [HttpGet("{id}")]
-        public async Task<ActionResult<Engineer>> GetById(int id)
+        public async Task<ActionResult<EngineerDTO>> GetById(int id)
         {
-            var engineer = await _context.Engineers
-                .Include(e => e.PreferredChannel)
-                .FirstOrDefaultAsync(e => e.Id == id);
+            var engineer = await _engineerBL.GetById(id);
 
             if (engineer == null)
                 return NotFound();
 
-            return Ok(engineer);
+            return engineer;
         }
 
         // שליפת מהנדסים שנמצאים בכוננות
         [HttpGet("on-call")]
-        public async Task<ActionResult<IEnumerable<Engineer>>> GetOnCall()
+        public async Task<ActionResult<IEnumerable<EngineerDTO>>> GetOnCall()
         {
-            var engineers = await _context.Engineers
-                .Include(e => e.PreferredChannel)
-                .Where(e => e.IsOnCall)
-                .ToListAsync();
-
-            return Ok(engineers);
+            return await _engineerBL.GetOnCall();
         }
 
         // הוספת מהנדס
         [HttpPost]
-        public async Task<ActionResult<Engineer>> Post(Engineer engineer)
+        public async Task<ActionResult<EngineerDTO>> Post(EngineerDTO dto)
         {
-            // בדיקת תקינות ערוץ ההתראות
-            if (engineer.PreferredChannelId.HasValue)
-            {
-                bool exists = await _context.NotificationChannels
-                    .AnyAsync(c => c.Id == engineer.PreferredChannelId.Value);
+            if (!await _engineerBL.IsChannelValid(dto))
+                return BadRequest("Notification channel not found.");
 
-                if (!exists)
-                    return BadRequest("Notification channel not found.");
-            }
-
-            // בדיקת כתובת מייל כפולה
-            bool emailExists = await _context.Engineers
-                .AnyAsync(e => e.Email == engineer.Email);
-
-            if (emailExists)
+            if (await _engineerBL.IsEmailTaken(dto.Email))
                 return Conflict("Email already exists.");
 
-            engineer.Id = 0;
-
-            _context.Engineers.Add(engineer);
-            await _context.SaveChangesAsync();
+            var created = await _engineerBL.Add(dto);
 
             return CreatedAtAction(
                 nameof(GetById),
-                new { id = engineer.Id },
-                engineer);
+                new { id = created.Id },
+                created);
         }
 
         // עדכון מהנדס
         [HttpPut("{id}")]
-        public async Task<IActionResult> Put(int id, Engineer updatedEngineer)
+        public async Task<IActionResult> Put(int id, EngineerDTO dto)
         {
-            var engineer = await _context.Engineers.FindAsync(id);
+            if (!await _engineerBL.IsChannelValid(dto))
+                return BadRequest("Notification channel not found.");
 
-            if (engineer == null)
-                return NotFound();
-
-            if (updatedEngineer.PreferredChannelId.HasValue)
-            {
-                bool channelExists = await _context.NotificationChannels
-                    .AnyAsync(c => c.Id == updatedEngineer.PreferredChannelId.Value);
-
-                if (!channelExists)
-                    return BadRequest("Notification channel not found.");
-            }
-
-            bool emailExists = await _context.Engineers
-                .AnyAsync(e => e.Email == updatedEngineer.Email && e.Id != id);
-
-            if (emailExists)
+            if (await _engineerBL.IsEmailTaken(dto.Email, id))
                 return Conflict("Email already exists.");
 
-            engineer.FirstName = updatedEngineer.FirstName;
-            engineer.LastName = updatedEngineer.LastName;
-            engineer.Email = updatedEngineer.Email;
-            engineer.IsOnCall = updatedEngineer.IsOnCall;
-            engineer.SlackHandle = updatedEngineer.SlackHandle;
-            engineer.PreferredChannelId = updatedEngineer.PreferredChannelId;
+            var updated = await _engineerBL.Update(id, dto);
 
-            await _context.SaveChangesAsync();
+            if (!updated)
+                return NotFound();
 
             return NoContent();
         }
@@ -126,24 +82,13 @@ namespace API.Controllers
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var engineer = await _context.Engineers.FindAsync(id);
-
-            if (engineer == null)
-                return NotFound();
-
-            // בדיקה אם המהנדס משויך לתקלות
-            bool hasIncidents = await _context.Incidents
-                .AnyAsync(i => i.AssignedEngineerId == id);
-
-            // בדיקה אם המהנדס כתב עדכוני תקלות
-            bool hasUpdates = await _context.IncidentUpdates
-                .AnyAsync(u => u.EngineerId == id);
-
-            if (hasIncidents || hasUpdates)
+            if (await _engineerBL.IsInUse(id))
                 return Conflict("Cannot delete an engineer connected to incidents or updates.");
 
-            _context.Engineers.Remove(engineer);
-            await _context.SaveChangesAsync();
+            var deleted = await _engineerBL.Delete(id);
+
+            if (!deleted)
+                return NotFound();
 
             return NoContent();
         }

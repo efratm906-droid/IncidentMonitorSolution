@@ -1,8 +1,6 @@
-﻿
-using DAL;
-using Entities;
+﻿using BL.Services;
+using DTO;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace API.Controllers
 {
@@ -10,75 +8,60 @@ namespace API.Controllers
     [ApiController]
     public class ServiceController : ControllerBase
     {
-        private readonly MonitorContext _context;
+        private readonly ServiceBL _bl;
 
-        public ServiceController(MonitorContext context)
+        public ServiceController(ServiceBL bl)
         {
-            _context = context;
+            _bl = bl;
         }
 
-        // 1. שליפת כל השירותים
+        // שליפת הכול
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<Service>>> GetAll()
+        public async Task<ActionResult<IEnumerable<ServiceDTO>>> GetAll()
         {
-            return await _context.Services.ToListAsync();
+            return await _bl.GetAll();
         }
 
-        // 2. שליפת שירות לפי מזהה
+        // שליפה לפי מזהה
         [HttpGet("{id}")]
-        public async Task<ActionResult<Service>> GetById(int id)
+        public async Task<ActionResult<ServiceDTO>> GetById(int id)
         {
-            var service = await _context.Services
-                .FirstOrDefaultAsync(s => s.Id == id);
+            var item = await _bl.GetById(id);
 
-            if (service == null)
+            if (item == null)
                 return NotFound();
 
-            return service;
+            return item;
         }
 
-        // 3. הוספת שירות
+        // הוספה
         [HttpPost]
-        public async Task<ActionResult<Service>> Post(Service service)
+        public async Task<ActionResult<ServiceDTO>> Post(ServiceDTO dto)
         {
-            _context.Services.Add(service);
-            await _context.SaveChangesAsync();
+            var created = await _bl.Add(dto);
 
-            return CreatedAtAction(
-                nameof(GetById),
-                new { id = service.Id },
-                service);
+            return CreatedAtAction(nameof(GetById), new { id = created.Id }, created);
         }
 
-        // 4. עדכון שירות
+        // עדכון
         [HttpPut("{id}")]
-        public async Task<IActionResult> Put(int id, Service updatedService)
+        public async Task<IActionResult> Put(int id, ServiceDTO dto)
         {
-            var service = await _context.Services.FindAsync(id);
-
-            if (service == null)
+            if (!await _bl.Update(id, dto))
                 return NotFound();
-
-            service.ServiceName = updatedService.ServiceName;
-            service.Description = updatedService.Description;
-            service.Environment = updatedService.Environment;
-
-            await _context.SaveChangesAsync();
 
             return NoContent();
         }
 
-        // 5. מחיקת שירות
+        // מחיקה
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(int id)
         {
-            var service = await _context.Services.FindAsync(id);
+            if (await _bl.HasIncidents(id))
+                return Conflict("Cannot delete a service that has incidents.");
 
-            if (service == null)
+            if (!await _bl.Delete(id))
                 return NotFound();
-
-            _context.Services.Remove(service);
-            await _context.SaveChangesAsync();
 
             return NoContent();
         }
